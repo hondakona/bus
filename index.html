@@ -122,8 +122,19 @@ const od=(c,f,ttl,map)=>cached('od1/'+c+'/'+f,ttl,()=>gz(OD[c][0]+'/'+f),map);
 const odRoutes=c=>od(c,'GetRoute',DAY,a=>{const m={};for(const x of a){const o=m[x.Id]??={c,u:uid(c,x.Id),n:x.nameZh,a:x.departureZh,b:x.destinationZh,p:[],t:{0:[x.goFirstBusTime,x.goLastBusTime],1:[x.backFirstBusTime,x.backLastBusTime]},h:{0:[x.holidayGoFirstBusTime,x.holidayGoLastBusTime],1:[x.holidayBackFirstBusTime,x.holidayBackLastBusTime]},sg:x.segmentBufferZh||''};o.p.push(+x.pathAttributeId)}return Object.values(m)});
 /* 站牌整理成 { 路線: [去程, 返程] }，每站 [代碼, 站名, 順序, 緯度, 經度, 站位, 地址] */
 const odStops=c=>od(c,'GetStop',3*DAY,a=>{const m={};for(const x of a){const d=+x.goBack;if(d>1)continue;(m[x.routeId]??=[[],[]])[d].push([x.Id,x.nameZh,x.seqNo,+x.latitude,+x.longitude,x.stopLocationId,x.address])}for(const k in m)m[k].forEach(l=>l.sort((p,n)=>p[2]-n[2]));return m});
-const odEta=c=>od(c,'GetEstimateTime',8,a=>{const m=new Map;for(const x of a)m.set(x.RouteID+'_'+x.StopID,+x.EstimateTime);return m});
-const odE=(m,r,s)=>{const t=m.get(r+'_'+s);return t==null?null:[t>=0?{EstimateTime:t,StopStatus:0}:{StopStatus:-t}]};
+const odEta=c=>od(c,'GetEstimateTime',8,a=>{const m=new Map;for(const x of a)m.set(x.RouteID+'_'+x.StopID,[+x.EstimateTime,x.GoBack]);return m});
+const odE=(m,r,s,nx)=>{const t=m.get(r+'_'+s)?.[0];if(t==null)return null;const e=[t>=0?{EstimateTime:t,StopStatus:0}:{StopStatus:-t}],n=nx?.get(+s);if(n!=null)e.push({EstimateTime:Math.max(60,n),StopStatus:0,ap:1});return e};
+const odTT=c=>{const by=a=>{const m={};for(const x of a)if(x.DateType=='0')(m[x.PathAttributeId]??=[]).push(x);return m};return Promise.all([od(c,'GetTimeTable',DAY,by),od(c,'GetSemiTimeTable',DAY,by)])};
+/* 推估下下一班。沿路線到站秒數本來遞增，突然變小的地方就是前一台車的位置，
+   把後車到該處的時間接上前車的行駛時間即可；還沒有後車時，用時刻表的下一個發車時間。
+   HOP 是跨越前車所在站的平均秒數，以 2026-12-28 傍晚實際到站結果校正。 */
+const HOP=135,DROP=45;
+async function odNext(c,ids){const[m,st,rs,tts]=await Promise.all([odEta(c),odStops(c),odRoutes(c),odTT(c).catch(()=>[{},{}])]),pa={},o={},D=new Date,w=String(D.getDay()+1),now=D.getHours()*3600+D.getMinutes()*60+D.getSeconds(),sec=x=>x.slice(0,2)*3600+x.slice(2,4)*60;for(const r of rs)pa[rid(r.u)]=r.p;
+ for(const id of new Set(ids.map(Number))){const nx=o[id]=new Map,L=(st[id]||[]).map(l=>l.map(x=>[x[0],...(m.get(id+'_'+x[0])||[-9])]));if(!L.length)continue;
+  const k=i=>(pa[id]||[]).flatMap(p=>tts[i][p]||[]).filter(x=>x.DateValue==w);
+  const go=(l,first)=>{let b=-1,gap=null;const f=l[0];if(first&&f&&f[1]>=0&&f[2]=='2'){const s=now+f[1],T=[...new Set(k(0).map(x=>sec(x.DepartureTime)))].sort((x,y)=>x-y),n=T.reduce((p,y)=>Math.abs(y-s)<Math.abs(p-s)?y:p,1e9);if(Math.abs(n-s)<=120){const y=T.find(y=>y>n+30);if(y)gap=y-n}else if(!T.length){const h=k(1).find(x=>sec(x.StartTime)<=s&&s<sec(x.EndTime)),v=h&&(+h.LongHeadway+ +h.LowHeadway)/2*60;if(v&&s+v<=sec(h.EndTime))gap=v}}
+   for(let i=0;i<l.length;i++){const t=l[i][1];if(t<0){b=-1;gap=null;continue}if(i&&l[i-1][1]-t>DROP){b=i-1;gap=null}const v=b>=0?l[b][1]+HOP+t-l[b+1][1]:gap!=null?t+gap:null;if(v!=null&&v>t)nx.set(l[i][0],Math.round(v))}};
+  const[A,B]=[L[0]||[],L[1]||[]];if(A.length&&B.length&&B[0][2]!='2')go([...A,...B],1);else{go(A,1);go(B,0)}}return o}
 const odVar=async(c,r)=>((await odStops(c))[r]||[]).map((l,d)=>({d,sub:'',s:l.map(x=>({u:uid(c,x[0]),n:x[1],q:x[2],y:x[3],x:x[4]}))})).filter(v=>v.s.length);
 const ixS={},ixT={};
 /* 站牌代碼 → 所屬路線與方向 */
@@ -137,12 +148,12 @@ const val=e=>e?.EstimateTime!=null&&e.EstimateTime>=0&&!(e.StopStatus>1)?e.Estim
 /* 同站同方向多筆資料合併成最近一班與下一班 */
 function etaMap(a){const m={};for(const e of a){const k=e.RouteUID+'|'+e.StopUID+'|'+e.Direction,l=m[k]??=[];l.push(e);for(const x of(e.Estimates||[]).slice(1))l.push({...e,EstimateTime:x.EstimateTime,PlateNumb:x.PlateNumb,NextBusTime:null,Estimates:null})}
  for(const k in m){m[k].sort((x,y)=>val(x)-val(y))}return m}
-const etaRoute=async r=>{if(isO(r.c)){const[m,v]=await Promise.all([odEta(r.c),stopsOf(r)]),o={};for(const x of v)for(const s of x.s){const e=odE(m,rid(r.u),rid(s.u));if(e)o[r.u+'|'+s.u+'|'+x.d]=e}return o}return api(`v2/Bus/EstimatedTimeOfArrival/${cs(r.c)}/${q(r.n)}?${J}`).then(a=>etaMap(a.filter(e=>e.RouteUID==r.u)))};
-async function etaStops(c,ids){ids=[...new Set(ids)];if(isO(c)){const[m,ix]=await Promise.all([odEta(c),odIndex(c)]),o={};for(const u of ids)for(const[r,d]of ix.get(rid(u))||[]){const e=odE(m,r,rid(u));if(e)o[uid(c,r)+'|'+u+'|'+d]=e}return o}const out=[];for(let i=0;i<ids.length;i+=70)out.push(api(`v2/Bus/EstimatedTimeOfArrival/${cs(c)}?$filter=${q(ids.slice(i,i+70).map(x=>`StopUID eq '${x}'`).join(' or '))}&${J}`));return etaMap((await Promise.all(out)).flat())}
+const etaRoute=async r=>{if(isO(r.c)){const id=rid(r.u),[m,v,n]=await Promise.all([odEta(r.c),stopsOf(r),odNext(r.c,[id])]),o={};for(const x of v)for(const s of x.s){const e=odE(m,id,rid(s.u),n[id]);if(e)o[r.u+'|'+s.u+'|'+x.d]=e}return o}return api(`v2/Bus/EstimatedTimeOfArrival/${cs(r.c)}/${q(r.n)}?${J}`).then(a=>etaMap(a.filter(e=>e.RouteUID==r.u)))};
+async function etaStops(c,ids){ids=[...new Set(ids)];if(isO(c)){const[m,ix]=await Promise.all([odEta(c),odIndex(c)]),o={},nx=await odNext(c,ids.flatMap(u=>(ix.get(rid(u))||[]).map(x=>x[0])));for(const u of ids)for(const[r,d]of ix.get(rid(u))||[]){const e=odE(m,r,rid(u),nx[r]);if(e)o[uid(c,r)+'|'+u+'|'+d]=e}return o}const out=[];for(let i=0;i<ids.length;i+=70)out.push(api(`v2/Bus/EstimatedTimeOfArrival/${cs(c)}?$filter=${q(ids.slice(i,i+70).map(x=>`StopUID eq '${x}'`).join(' or '))}&${J}`));return etaMap((await Promise.all(out)).flat())}
 const plate=p=>p&&p!='-1'?p:'';
 function lab(e){if(!e)return['off','無資料'];const s=e.StopStatus,t=e.EstimateTime;if(s==2)return['off','不停靠'];if(s==3)return['off','末班已過'];if(s==4)return['off','未營運'];
  if(t!=null&&t>=0)return t<=30?['hot','進站中']:t<120?['hot','即將進站']:['',Math.floor(t/60)+'<i>分</i>'];if(e.NextBusTime)return['',hm(new Date(e.NextBusTime))];return['off','未發車']}
-const eta=(l,next)=>{const[a,b]=lab(l?.[0]),n=next&&l?.[1]&&val(l[1])<1e6?lab(l[1])[1]:'';return`<span class="eta ${a}">${b}${n?`<b>次班 ${n}</b>`:''}</span>`};
+const eta=(l,next)=>{const[a,b]=lab(l?.[0]),n=next&&l?.[1]&&val(l[1])<1e6?(l[1].ap?'約 '+Math.floor(l[1].EstimateTime/60)+'分':lab(l[1])[1]):'';return`<span class="eta ${a}">${b}${n?`<b>次班 ${n}</b>`:''}</span>`};
 const PAL=['#8a5a00','#7b4fa3','#1f6fb2','#1d7a3a','#a3324b','#374a9c','#8c3f12','#0d7377'];
 const bcol=n=>/^紅/.test(n)?'#c81e2b':/^藍/.test(n)?'#0a59ae':/^綠/.test(n)?'#00704a':/^棕/.test(n)?'#7a4a24':/^橘/.test(n)?'#b45309':PAL[[...n].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0&7];
 const badge=n=>`<span class="bd" style="background:${bcol(n)};color:#fff">${esc(n)}</span>`;
@@ -203,7 +214,7 @@ async route(c,u,n,d='',sel=''){const r={c,u,n},id=vid;let mode='list',cur=0,em={
  const dirs=[...new Set(vs.map(v=>v.d))];
  const bar=()=>{const v=vs[cur],t=info&&(([0,6].includes(new Date().getDay())&&info.h?.[v.d]?.[0]?info.h:info.t)[v.d]),same=vs.filter(x=>x.d==v.d);head(`${esc(n)} 往 ${esc(to(v))}`,ib('clock','發車時刻',()=>sched(r,v))+ib(mode=='line'?'list':'line',mode=='line'?'站牌清單':'路線圖',()=>{mode=mode=='line'?'list':'line';lay()})+ib(mode=='map'?'list':'map',mode=='map'?'站牌清單':'地圖',()=>{mode=mode=='map'?'list':'map';lay()})+ib('share','分享',()=>share(`${n} 往 ${to(v)}`)));
   $('dr').innerHTML=dirs.map(x=>`<button class="${x==v.d?'on':''}" ${on(()=>{cur=vs.findIndex(y=>y.d==x);sel='';lay()})}>${x==2?'環線 ':'往 '}${esc(to(vs.find(y=>y.d==x)))}</button>`).join('');
-  $('nf').innerHTML=(t?.[0]&&t[1]?`首班 ${t[0].replace(/^(\d\d):?(\d\d).*/,'$1:$2')}，末班 ${t[1].replace(/^(\d\d):?(\d\d).*/,'$1:$2')}　`:'')+(isO(c)?(info?.sg?`分段緩衝區 ${esc(info.sg)}`:''):`<label><input type="checkbox" id="nx" ${next?'checked':''} style="width:18px;min-height:18px;vertical-align:middle"> 顯示下下一班</label>`)+(same.length>1?`<select id="sb" aria-label="路線別">${same.map(x=>`<option value="${vs.indexOf(x)}"${x==v?' selected':''}>${esc(x.sub)}（${esc(x.s[0].n)} 到 ${esc(to(x))}）</option>`).join('')}</select>`:'');
+  $('nf').innerHTML=(t?.[0]&&t[1]?`首班 ${t[0].replace(/^(\d\d):?(\d\d).*/,'$1:$2')}，末班 ${t[1].replace(/^(\d\d):?(\d\d).*/,'$1:$2')}　`:'')+(isO(c)&&info?.sg?`分段緩衝區 ${esc(info.sg)}　`:'')+`<label style="display:inline-block"><input type="checkbox" id="nx" ${next?'checked':''} style="width:18px;min-height:18px;vertical-align:middle"> 顯示下下一班${isO(c)?'（推估）':''}</label>`+(same.length>1?`<select id="sb" aria-label="路線別">${same.map(x=>`<option value="${vs.indexOf(x)}"${x==v?' selected':''}>${esc(x.sub)}（${esc(x.s[0].n)} 到 ${esc(to(x))}）</option>`).join('')}</select>`:'');
   if($('nx'))$('nx').onchange=e=>{next=e.target.checked;LS.set('next',next);draw()};if($('sb'))$('sb').onchange=e=>{cur=+e.target.value;lay()}};
  $('m').innerHTML=`<div class="rt wide"><div class="tabs" id="dr"></div><div class="info" id="nf"></div><div class="bodyr"><div class="ls" id="ls"></div><div class="map" id="mp"></div></div></div>`;
  const buses=()=>pos2.filter(b=>b.Direction==vs[cur].d&&!(b.DutyStatus==2)&&!(b.BusStatus>=90));
@@ -253,7 +264,7 @@ async settings(){head('設定');const u=LS.get('use',{});$('m').innerHTML=`<div 
  <div class="set"><label>自動更新（每次約 0.2 MB，看附近站牌時約 0.4 MB）<select id="ev">${[[15,'每 15 秒'],[30,'每 30 秒'],[60,'每 60 秒'],[0,'關閉']].map(x=>`<option value="${x[0]}"${x[0]==S.every?' selected':''}>${x[1]}</option>`).join('')}</select></label><label>字體大小<select id="fz">${[[16,'標準'],[18,'大'],[21,'特大']].map(x=>`<option value="${x[0]}"${x[0]==S.font?' selected':''}>${x[1]}</option>`).join('')}</select></label><label>附近站牌的範圍<select id="rd">${[200,400,600,1000].map(x=>`<option value="${x}"${x==S.radius?' selected':''}>${x} 公尺</option>`).join('')}</select></label></div>
  <div class="set"><b>到站提醒</b>${alarms.length?alarms.map(a=>`<div class="row" style="padding:4px 0"><span style="flex:1">${esc(a.n)}，${esc(a.sn)}<small>剩 ${a.m} 分時提醒</small></span>${ib('x','取消提醒',()=>{alarms=alarms.filter(x=>x!==a);LS.set('alarm',alarms);show()})}</div>`).join(''):'<p>目前沒有提醒。</p>'}</div>
  <div class="set"><button class="btn l" ${on(()=>{S.demo=!S.demo;save();show()})}>${S.demo?'關閉':'開啟'}示範資料</button> <button class="btn l" ${on(async()=>{await idb('clear');for(const k in mem)delete mem[k];toast('已清除，下次會重新下載路線與站牌')})}>重新下載路線與站牌</button></div>
- <div class="set"><p>資料來源：臺北市政府交通局、新北市政府交通局開放資料、交通部 TDX 運輸資料流通服務、內政部國土測繪中心、OpenStreetMap。版本 1.1.0。到站時間為預估，請提早到站候車。</p></div></div>`;
+ <div class="set"><p>資料來源：臺北市政府交通局、新北市政府交通局開放資料、交通部 TDX 運輸資料流通服務、內政部國土測繪中心、OpenStreetMap。版本 1.2.0。到站時間為預估，請提早到站候車。雙北的下下一班是由後車位置與時刻表推估，可能差幾分鐘。</p></div></div>`;
  $('ev').onchange=e=>{S.every=+e.target.value;save()};$('rd').onchange=e=>{S.radius=+e.target.value;save()};$('fz').onchange=e=>{S.font=+e.target.value;save();show()}}
 };
 /* ───── 站牌 ───── */
