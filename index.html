@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="等公車">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1a1d);--ink:light-dark(#10282d,#e6f1f2);--mut:light-dark(#54696e,#9db4b8);--line:light-dark(#d9e3e5,#243a3f);--soft:light-dark(#eaf4f5,#14272b);--teal:#0b6472;--teal2:light-dark(#0b6472,#6fcbd6);--hot:light-dark(#c2410c,#ff9a5c);--red:#c81e2b}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.45 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
 button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;text-align:start}
@@ -236,7 +236,7 @@ async settings(){head('設定');const u=LS.get('use',{});$('m').innerHTML=`<div 
  <div class="set"><label>自動更新（需要金鑰）<select id="ev">${[[15,'每 15 秒'],[30,'每 30 秒'],[60,'每 60 秒'],[0,'關閉']].map(x=>`<option value="${x[0]}"${x[0]==S.every?' selected':''}>${x[1]}</option>`).join('')}</select></label><label>字體大小<select id="fz">${[[16,'標準'],[18,'大'],[21,'特大']].map(x=>`<option value="${x[0]}"${x[0]==S.font?' selected':''}>${x[1]}</option>`).join('')}</select></label><label>附近站牌的範圍<select id="rd">${[200,400,600,1000].map(x=>`<option value="${x}"${x==S.radius?' selected':''}>${x} 公尺</option>`).join('')}</select></label></div>
  <div class="set"><b>到站提醒</b>${alarms.length?alarms.map(a=>`<div class="row" style="padding:4px 0"><span style="flex:1">${esc(a.n)}，${esc(a.sn)}<small>剩 ${a.m} 分時提醒</small></span>${ib('x','取消提醒',()=>{alarms=alarms.filter(x=>x!==a);LS.set('alarm',alarms);show()})}</div>`).join(''):'<p>目前沒有提醒。</p>'}</div>
  <div class="set"><button class="btn l" ${on(()=>{S.demo=!S.demo;save();show()})}>${S.demo?'關閉':'開啟'}示範資料</button> <button class="btn l" ${on(async()=>{await idb('clear');for(const k in mem)delete mem[k];toast('已清除，下次會重新下載路線與站牌')})}>重新下載路線與站牌</button></div>
- <div class="set"><p>資料來源：交通部 TDX 運輸資料流通服務、內政部國土測繪中心、OpenStreetMap。版本 1.0.0。到站時間為預估，請提早到站候車。</p></div></div>`;
+ <div class="set"><p>資料來源：交通部 TDX 運輸資料流通服務、內政部國土測繪中心、OpenStreetMap。版本 1.0.1。到站時間為預估，請提早到站候車。</p></div></div>`;
  $('ev').onchange=e=>{S.every=+e.target.value;save()};$('rd').onchange=e=>{S.radius=+e.target.value;save()};$('fz').onchange=e=>{S.font=+e.target.value;save();show()}}
 };
 /* ───── 站牌 ───── */
