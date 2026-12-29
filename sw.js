@@ -1,5 +1,5 @@
 // 每次改動程式都要更新這個版本號，手機才會抓新版
-const V = 'bus-1.21.0';
+const V = 'bus-1.21.1';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 oninstall = e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
@@ -10,7 +10,7 @@ onactivate = e => e.waitUntil(caches.keys()
 onmessage = e => { if (e.data === 'update') skipWaiting(); };
 onfetch = e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.endsWith('.apk')) return;
   e.respondWith(caches.open(V).then(async c =>
     await c.match(e.request, { ignoreSearch: true }) ||
     (e.request.mode === 'navigate' && await c.match('index.html')) || fetch(e.request)));
