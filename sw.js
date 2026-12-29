@@ -1,5 +1,5 @@
 // 每次改動程式都要更新這個版本號，手機才會抓新版
-const V = 'bus-1.18.1';
+const V = 'bus-1.19.0';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'vendor/leaflet.js', 'vendor/leaflet.css',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 oninstall = e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
